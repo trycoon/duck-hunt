@@ -75,6 +75,9 @@ bash scripts/install-linux.sh opencv
 The installer places the game under `~/.local/share/duck-hunt`, configuration
 under `~/.config/duck-hunt`, and logs under `~/.local/state/duck-hunt`. Launch
 with the desktop shortcut or `~/.local/bin/duck-hunt`.
+The installed launcher stops and waits for its own bridge when the game exits.
+Both games use the same local ports and camera, so do not run them concurrently;
+stop any manually started bridge before launching either game.
 
 See [camera setup](docs/camera.md), [BLE protocol](docs/protocol.md) and
 [validation status](docs/validation.md) for hardware and testing details.
