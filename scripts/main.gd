@@ -4,11 +4,13 @@ const RoundRules := preload("res://scripts/round_rules.gd")
 const SIZE := Vector2(640, 360)
 const PREVIEW := Rect2(18, 74, 320, 240)
 const BRIDGE_TIMEOUT := 3.0
-const PAIR_RESULT_HOLD := 1.25
+const WAVE_RESULT_HOLD := 1.25
 const INTRO_SECONDS := 1.4
 const ROUND_CLEAR_SECONDS := 2.4
-const FIELD_TEXTURE := preload("res://assets/art/wetland.jpg")
+const FIELD_TEXTURE := preload("res://assets/art/wetland-water.jpg")
+const REEDS_TEXTURE := preload("res://assets/art/reeds.png")
 const DUCK_TEXTURE := preload("res://assets/art/mallard.png")
+const DUCK_HALF_SIZE := 36.0
 const DUCK_TINTS := [Color.WHITE, Color(0.7, 0.83, 1.0), Color(1.0, 0.78, 0.58)]
 const DUCK_FRAMES := [0, 3, 2, 1]
 
@@ -25,7 +27,7 @@ var shots: Array[Dictionary] = []
 var rng := RandomNumberGenerator.new()
 var elapsed := 0.0
 var state_left := 0.0
-var pair_result_left := 0.0
+var wave_result_left := 0.0
 var last_round_bonus := 0
 var saved_run := false
 var message := ""
@@ -262,29 +264,32 @@ func _start_game() -> void:
 	combat_started_at = Time.get_unix_time_from_system()
 	state = "intro"
 	state_left = INTRO_SECONDS
-	_sound("duck")
 
 func _begin_round() -> void:
 	rules.begin_round(high_round)
 	ducks.clear()
 	shots.clear()
 	state = "playing"
-	pair_result_left = 0.0
-	_spawn_pair()
+	wave_result_left = 0.0
+	_spawn_wave()
 
-func _spawn_pair() -> void:
+func _spawn_wave() -> void:
 	ducks.clear()
-	rules.begin_pair()
-	pair_result_left = 0.0
+	var duck_count := mini(rng.randi_range(1, RoundRules.MAX_DUCKS_PER_WAVE), RoundRules.DUCKS_PER_ROUND - rules.ducks_scheduled)
+	rules.begin_wave(duck_count)
+	wave_result_left = 0.0
 	combat_started_at = Time.get_unix_time_from_system()
-	_sound("duck")
-	for index in range(RoundRules.DUCKS_PER_PAIR):
+	var launch_delay := rng.randf_range(0.8, 2.5)
+	for index in range(duck_count):
+		if index > 0:
+			launch_delay += rng.randf_range(0.25, 1.0)
 		var variant := rng.randi_range(0, 2)
-		var direction := -1.0 if index == 0 else 1.0
-		var position := Vector2(160.0 + index * 320.0, 282.0)
+		var direction := -1.0 if rng.randi_range(0, 1) == 0 else 1.0
+		var x := rng.randf_range(120.0, 520.0) if duck_count == 1 else rng.randf_range(120.0, 260.0) + index * 260.0
+		var position := Vector2(x, 335.0)
 		var speed := 78.0 * rules.speed_multiplier()
 		ducks.append({
-			"id": rules.pair_number * 2 + index,
+			"id": rules.ducks_scheduled - duck_count + index,
 			"variant": variant,
 			"position": position,
 			"velocity": Vector2(direction * speed, rng.randf_range(-105.0, -75.0)),
@@ -294,13 +299,14 @@ func _spawn_pair() -> void:
 			"flight_left": rules.flight_seconds() + rng.randf_range(-0.4, 0.4),
 			"direction": direction,
 			"turn_left": rng.randf_range(0.6, 1.5),
-			"status": "flying",
+			"launch_left": launch_delay,
+			"status": "waiting",
 		})
 
-func _end_pair() -> void:
-	if state != "playing" or pair_result_left > 0.0:
+func _end_wave() -> void:
+	if state != "playing" or wave_result_left > 0.0:
 		return
-	pair_result_left = PAIR_RESULT_HOLD
+	wave_result_left = WAVE_RESULT_HOLD
 	if rules.round_complete():
 		last_round_bonus = rules.round_bonus()
 		score += last_round_bonus
@@ -309,10 +315,10 @@ func _end_pair() -> void:
 		if state == "gameover":
 			_end_game()
 
-func _next_pair() -> void:
+func _next_wave() -> void:
 	if state != "playing":
 		return
-	_spawn_pair()
+	_spawn_wave()
 
 func _end_game() -> void:
 	state = "gameover"
@@ -516,50 +522,59 @@ func _process(delta: float) -> void:
 
 func _tick_game(delta: float) -> void:
 	elapsed += delta
-	if pair_result_left > 0.0:
-		pair_result_left = maxf(0.0, pair_result_left - delta)
-		if pair_result_left == 0.0:
-			_next_pair()
+	if wave_result_left > 0.0:
+		wave_result_left = maxf(0.0, wave_result_left - delta)
+		if wave_result_left == 0.0:
+			_next_wave()
 		return
 	for duck in ducks:
-		duck.age += delta
-		duck.status_age += delta
-		duck.position += duck.velocity * delta
+		var duck_delta := delta
+		if duck.status == "waiting":
+			duck.launch_left -= delta
+			if duck.launch_left > 0.0:
+				continue
+			duck_delta = minf(delta, -float(duck.launch_left))
+			duck.status = "flying"
+			_sound("duck")
+		duck.age += duck_delta
+		duck.status_age += duck_delta
+		duck.position += duck.velocity * duck_delta
 		match duck.status:
 			"flying":
-				duck.flight_left -= delta
-				duck.turn_left -= delta
+				duck.flight_left -= duck_delta
 				var position: Vector2 = duck.position
 				if position.x < 30.0 or position.x > 610.0:
 					duck.velocity.x *= -1.0
 					duck.direction *= -1.0
 					duck.position.x = clampf(position.x, 30.0, 610.0)
-				if position.y < 72.0 or position.y > 245.0:
+				if position.y < 72.0 or (position.y > 245.0 and duck.velocity.y > 0.0):
 					duck.velocity.y *= -1.0
 					duck.position.y = clampf(position.y, 72.0, 245.0)
-				if duck.turn_left <= 0.0:
-					duck.turn_left = rng.randf_range(0.7, 1.6)
-					duck.velocity = Vector2(
-						duck.direction * rng.randf_range(55.0, 105.0) * rules.speed_multiplier(),
-						rng.randf_range(-110.0, 100.0) * rules.speed_multiplier()
-					)
+				if position.y <= 245.0:
+					duck.turn_left -= duck_delta
+					if duck.turn_left <= 0.0:
+						duck.turn_left = rng.randf_range(0.7, 1.6)
+						duck.velocity = Vector2(
+							duck.direction * rng.randf_range(55.0, 105.0) * rules.speed_multiplier(),
+							rng.randf_range(-110.0, 100.0) * rules.speed_multiplier()
+						)
 				if duck.flight_left <= 0.0 or (rules.shots_left == 0 and duck.age > 2.8):
 					duck.status = "escaping"
 					duck.status_age = 0.0
 					duck.velocity = Vector2(duck.direction * 80.0, -220.0)
 					rules.escape_duck()
 			"hit":
-				duck.velocity.y += 420.0 * delta
-				if duck.position.y >= 286.0:
+				duck.velocity.y += 420.0 * duck_delta
+				if duck.position.y >= SIZE.y + DUCK_HALF_SIZE:
 					duck.status = "retrieved"
 					duck.velocity = Vector2.ZERO
 			"escaping":
 				if duck.position.y < -52.0:
 					duck.status = "escaped"
 					duck.velocity = Vector2.ZERO
-	if rules.pair_complete():
+	if rules.wave_complete():
 		if ducks.all(func(duck: Dictionary) -> bool: return duck.status in ["retrieved", "escaped"]):
-			_end_pair()
+			_end_wave()
 
 func _shoot(point: Vector2, found: bool = true) -> void:
 	if state != "playing":
@@ -567,7 +582,10 @@ func _shoot(point: Vector2, found: bool = true) -> void:
 			_activate_button(point)
 		return
 	if rules.shots_left <= 0:
-		_notice("No shots left for this pair")
+		_notice("No shots left for this wave")
+		return
+	if not ducks.any(func(duck: Dictionary) -> bool: return duck.status == "flying"):
+		_notice("Wait for the ducks")
 		return
 	_sound("shot")
 	muzzle_flash = 0.07
@@ -692,8 +710,10 @@ func _draw() -> void:
 	_draw_field()
 	if state in ["playing", "paused", "round_clear", "gameover"]:
 		for duck in ducks:
-			if duck.status != "retrieved":
+			if duck.status not in ["waiting", "retrieved"]:
 				_draw_duck(duck)
+	draw_texture_rect(REEDS_TEXTURE, Rect2(0, 290, 640, 70), false)
+	if state in ["playing", "paused", "round_clear", "gameover"]:
 		_draw_hud()
 	if state == "playing":
 		for shot in shots:
@@ -730,7 +750,7 @@ func _draw_duck(duck: Dictionary) -> void:
 	elif duck.status == "escaping":
 		angle = -direction * lerpf(0.0, PI / 3.0, minf(float(duck.status_age) / 0.25, 1.0))
 	draw_set_transform(point, angle, Vector2(direction, 1.0))
-	draw_texture_rect_region(DUCK_TEXTURE, Rect2(-36, -36, 72, 72), Rect2(frame * 128, 0, 128, 128), DUCK_TINTS[int(duck.variant)])
+	draw_texture_rect_region(DUCK_TEXTURE, Rect2(-DUCK_HALF_SIZE, -DUCK_HALF_SIZE, DUCK_HALF_SIZE * 2.0, DUCK_HALF_SIZE * 2.0), Rect2(frame * 128, 0, 128, 128), DUCK_TINTS[int(duck.variant)])
 	draw_set_transform(Vector2.ZERO)
 
 func _draw_crosshair(point: Vector2) -> void:
@@ -747,7 +767,7 @@ func _draw_hud() -> void:
 	_text("HIT  %02d / %02d" % [rules.hits, rules.required_hits()], Vector2(344, 20), 15)
 	_text("SHOTS " + "* ".repeat(rules.shots_left), Vector2(510, 20), 15, Color("ffe58b"))
 	_text("DUCKS  %02d / %02d" % [rules.resolved, RoundRules.DUCKS_PER_ROUND], Vector2(14, 43), 10)
-	_text("PAIR  %d / %d" % [rules.pair_number, RoundRules.PAIRS_PER_ROUND], Vector2(525, 43), 10)
+	_text("WAVE  %d" % rules.wave_number, Vector2(525, 43), 10)
 	_text("ESC pause   F11 fullscreen", Vector2(10, 352), 10, Color("d6e7bb"))
 
 func _draw_overlay() -> void:

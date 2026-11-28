@@ -1,7 +1,7 @@
 # Duck Hunt
 
-An original, Duck Hunt-inspired arcade game for Godot 4. Fly into five
-two-duck pairs per round, shoot with a mouse or calibrated laser lightgun, and
+An original, Duck Hunt-inspired arcade game for Godot 4. Hunt unpredictable
+waves of ducks with a mouse or calibrated laser lightgun, and
 meet the growing hit requirement to advance. The scenery and animated birds
 use generated photorealistic artwork; this project is not a ROM or an
 asset-for-asset recreation.
@@ -19,10 +19,13 @@ bash scripts/run.sh
 * Left click: shoot.
 * Escape: pause/resume or return to menu.
 * F11: fullscreen/windowed.
-* Each pair gets three shots. Escaped and hit ducks both count as resolved.
+* Each wave has one or two ducks and three shots. Escaped and hit ducks both
+  count as resolved; shots are available once a duck is flying.
 * Ten ducks make a round. Round 1 requires six hits; the requirement rises by
   one every two rounds and caps at ten.
 * Ducks move faster and remain airborne for less time in later rounds.
+* Ducks take off from behind the reeds at random times and in independently
+  random directions.
 * Score depends on duck color and round. Clearing adds a round bonus; hitting
   every duck adds a flawless bonus.
 * Three misses do not immediately end a run. The threshold is checked only

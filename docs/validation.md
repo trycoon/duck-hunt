@@ -2,8 +2,8 @@
 
 The automated suite verifies:
 
-* Five pairs of exactly two ducks per round
-* Three shots per pair and no firing after exhaustion
+* One- or two-duck waves with randomized, staggered launches and ten ducks per round
+* Three shots per wave and no firing before launch or after exhaustion
 * Increasing and capped round hit requirements
 * Duck speed/flight limits, escaping, scoring and flawless bonuses
 * Threshold evaluation only after the round's ten ducks resolve

@@ -2,16 +2,16 @@ class_name DuckRoundRules
 extends RefCounted
 
 const DUCKS_PER_ROUND := 10
-const DUCKS_PER_PAIR := 2
-const SHOTS_PER_PAIR := 3
-const PAIRS_PER_ROUND := DUCKS_PER_ROUND / DUCKS_PER_PAIR
+const MAX_DUCKS_PER_WAVE := 2
+const SHOTS_PER_WAVE := 3
 
 var round_number := 1
-var pair_number := 0
+var wave_number := 0
+var ducks_scheduled := 0
 var hits := 0
 var escaped := 0
 var resolved := 0
-var shots_left := SHOTS_PER_PAIR
+var shots_left := SHOTS_PER_WAVE
 var shots_fired := 0
 var shots_missed := 0
 var consecutive_misses := 0
@@ -25,18 +25,21 @@ func begin_round(number: int = round_number) -> void:
 	_reset_round()
 
 func _reset_round() -> void:
-	pair_number = 0
+	wave_number = 0
+	ducks_scheduled = 0
 	hits = 0
 	escaped = 0
 	resolved = 0
-	shots_left = SHOTS_PER_PAIR
+	shots_left = SHOTS_PER_WAVE
 	shots_fired = 0
 	shots_missed = 0
 	consecutive_misses = 0
 
-func begin_pair() -> void:
-	pair_number += 1
-	shots_left = SHOTS_PER_PAIR
+func begin_wave(duck_count: int) -> void:
+	assert(duck_count >= 1 and duck_count <= MAX_DUCKS_PER_WAVE and ducks_scheduled + duck_count <= DUCKS_PER_ROUND)
+	wave_number += 1
+	ducks_scheduled += duck_count
+	shots_left = SHOTS_PER_WAVE
 
 func required_hits() -> int:
 	return mini(10, 6 + int((round_number - 1) / 2))
@@ -68,8 +71,8 @@ func escape_duck() -> void:
 	escaped += 1
 	resolved += 1
 
-func pair_complete() -> bool:
-	return resolved >= pair_number * DUCKS_PER_PAIR
+func wave_complete() -> bool:
+	return ducks_scheduled > 0 and resolved >= ducks_scheduled
 
 func round_complete() -> bool:
 	return resolved >= DUCKS_PER_ROUND

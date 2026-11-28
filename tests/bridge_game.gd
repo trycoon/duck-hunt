@@ -45,8 +45,9 @@ func _run() -> void:
 	game._show_menu()
 	game.command_udp.put_packet(JSON.stringify({"type": "simulate", "x": 0.5, "y": 0.42}).to_utf8_buffer())
 	verify(await wait_for(func() -> bool: return game.state == "intro"), "mock laser operates the Start Hunt button")
-	await wait_for(func() -> bool: return game.state == "playing")
+	verify(await wait_for(func() -> bool: return game.state == "playing"), "round begins")
 	var before: int = int(game.score)
+	verify(await wait_for(func() -> bool: return not game.ducks.is_empty() and game.ducks[0].status == "flying", 4.0), "duck launches after its delay")
 	await create_timer(0.55).timeout
 	var duck: Dictionary = game.ducks[0]
 	var point: Vector2 = duck.position
