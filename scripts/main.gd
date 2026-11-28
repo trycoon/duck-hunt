@@ -7,11 +7,10 @@ const BRIDGE_TIMEOUT := 3.0
 const PAIR_RESULT_HOLD := 1.25
 const INTRO_SECONDS := 1.4
 const ROUND_CLEAR_SECONDS := 2.4
-const FLYING_COLORS := [
-	{"body": "8dbf4a", "wing": "dbe78a", "head": "286c4b"},
-	{"body": "7aa8cf", "wing": "d9eef3", "head": "315d79"},
-	{"body": "d3a15a", "wing": "f4d88a", "head": "77452b"},
-]
+const FIELD_TEXTURE := preload("res://assets/art/wetland.jpg")
+const DUCK_TEXTURE := preload("res://assets/art/mallard.png")
+const DUCK_TINTS := [Color.WHITE, Color(0.7, 0.83, 1.0), Color(1.0, 0.78, 0.58)]
+const DUCK_FRAMES := [0, 3, 2, 1]
 
 var score_path := "user://highscores.json"
 var settings_path := "user://settings.cfg"
@@ -32,8 +31,6 @@ var saved_run := false
 var message := ""
 var message_left := 0.0
 var muzzle_flash := 0.0
-var mascot_happy := false
-var mascot_left := 0.0
 
 var ui: Control
 var buttons: Array[Dictionary] = []
@@ -74,6 +71,7 @@ var combat_started_at := 0.0
 
 func _ready() -> void:
 	Engine.max_fps = 60
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	font = ThemeDB.fallback_font
 	rng.randomize()
 	ui = Control.new()
@@ -264,8 +262,6 @@ func _start_game() -> void:
 	combat_started_at = Time.get_unix_time_from_system()
 	state = "intro"
 	state_left = INTRO_SECONDS
-	mascot_happy = true
-	mascot_left = INTRO_SECONDS
 	_sound("duck")
 
 func _begin_round() -> void:
@@ -294,6 +290,7 @@ func _spawn_pair() -> void:
 			"velocity": Vector2(direction * speed, rng.randf_range(-105.0, -75.0)),
 			"phase": rng.randf_range(0.0, TAU),
 			"age": 0.0,
+			"status_age": 0.0,
 			"flight_left": rules.flight_seconds() + rng.randf_range(-0.4, 0.4),
 			"direction": direction,
 			"turn_left": rng.randf_range(0.6, 1.5),
@@ -304,8 +301,6 @@ func _end_pair() -> void:
 	if state != "playing" or pair_result_left > 0.0:
 		return
 	pair_result_left = PAIR_RESULT_HOLD
-	mascot_happy = rules.hits > rules.escaped
-	mascot_left = PAIR_RESULT_HOLD
 	if rules.round_complete():
 		last_round_bonus = rules.round_bonus()
 		score += last_round_bonus
@@ -488,7 +483,6 @@ func _process(delta: float) -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_HIDDEN if state == "playing" and input_mode == "Lightgun" else Input.MOUSE_MODE_VISIBLE
 	message_left = maxf(0.0, message_left - delta)
 	muzzle_flash = maxf(0.0, muzzle_flash - delta)
-	mascot_left = maxf(0.0, mascot_left - delta)
 	for shot in shots:
 		shot.ttl -= delta
 	shots = shots.filter(func(shot: Dictionary) -> bool: return shot.ttl > 0.0)
@@ -529,6 +523,7 @@ func _tick_game(delta: float) -> void:
 		return
 	for duck in ducks:
 		duck.age += delta
+		duck.status_age += delta
 		duck.position += duck.velocity * delta
 		match duck.status:
 			"flying":
@@ -550,6 +545,7 @@ func _tick_game(delta: float) -> void:
 					)
 				if duck.flight_left <= 0.0 or (rules.shots_left == 0 and duck.age > 2.8):
 					duck.status = "escaping"
+					duck.status_age = 0.0
 					duck.velocity = Vector2(duck.direction * 80.0, -220.0)
 					rules.escape_duck()
 			"hit":
@@ -558,11 +554,12 @@ func _tick_game(delta: float) -> void:
 					duck.status = "retrieved"
 					duck.velocity = Vector2.ZERO
 			"escaping":
-				if duck.position.y < -24.0:
+				if duck.position.y < -52.0:
 					duck.status = "escaped"
 					duck.velocity = Vector2.ZERO
 	if rules.pair_complete():
-		_end_pair()
+		if ducks.all(func(duck: Dictionary) -> bool: return duck.status in ["retrieved", "escaped"]):
+			_end_pair()
 
 func _shoot(point: Vector2, found: bool = true) -> void:
 	if state != "playing":
@@ -584,9 +581,8 @@ func _shoot(point: Vector2, found: bool = true) -> void:
 		if duck.status == "flying" and _duck_hitbox(duck.position).has_point(point):
 			score += rules.fire(true, int(duck.variant))
 			duck.status = "hit"
+			duck.status_age = 0.0
 			duck.velocity = Vector2(float(duck.direction) * 18.0, -30.0)
-			mascot_happy = true
-			mascot_left = 0.8
 			_notice("HIT  +%d" % rules.duck_value(int(duck.variant)))
 			return
 	rules.fire(false)
@@ -698,7 +694,6 @@ func _draw() -> void:
 		for duck in ducks:
 			if duck.status != "retrieved":
 				_draw_duck(duck)
-		_draw_mascot()
 		_draw_hud()
 	if state == "playing":
 		for shot in shots:
@@ -720,58 +715,23 @@ func _draw() -> void:
 		draw_rect(Rect2(Vector2.ZERO, SIZE), Color.BLACK)
 
 func _draw_field() -> void:
-	draw_rect(Rect2(Vector2.ZERO, SIZE), Color("72c5dd"))
-	draw_circle(Vector2(545, 66), 24, Color("f7e58a"))
-	draw_colored_polygon(PackedVector2Array([
-		Vector2(0, 220), Vector2(88, 148), Vector2(158, 220), Vector2(238, 131),
-		Vector2(334, 220), Vector2(430, 142), Vector2(520, 220), Vector2(640, 125), Vector2(640, 300), Vector2(0, 300),
-	]), Color("8bc06f"))
-	draw_rect(Rect2(0, 250, 640, 110), Color("4d8a4f"))
-	for x in range(0, 640, 18):
-		var height := 12.0 + float((x * 7) % 13)
-		draw_line(Vector2(x, 285), Vector2(x + 4, 285 - height), Color("75ad5e"), 2)
-	for x in range(20, 640, 74):
-		draw_circle(Vector2(x, 276 + (x % 21)), 8, Color("346c42"))
-		draw_line(Vector2(x, 276 + (x % 21)), Vector2(x + 5, 257 + (x % 11)), Color("4a8c47"), 3)
+	draw_texture_rect(FIELD_TEXTURE, Rect2(Vector2.ZERO, SIZE), false)
 
 func _draw_duck(duck: Dictionary) -> void:
 	var point: Vector2 = duck.position
 	var direction := float(duck.direction)
-	var colors: Dictionary = FLYING_COLORS[int(duck.variant)]
-	draw_set_transform(point, 0.0, Vector2(direction, 1.0))
-	var flap := sin(float(duck.phase) + float(duck.age) * 18.0)
-	draw_circle(Vector2.ZERO, 15, Color(colors.body))
-	draw_colored_polygon(PackedVector2Array([Vector2(-6, 4), Vector2(-31, 8 + flap * 9), Vector2(-8, -6)]), Color(colors.wing))
-	draw_colored_polygon(PackedVector2Array([Vector2(7, 5), Vector2(31, 9 - flap * 9), Vector2(10, -7)]), Color(colors.wing))
-	draw_circle(Vector2(18, -9), 10, Color(colors.head))
-	draw_colored_polygon(PackedVector2Array([Vector2(25, -11), Vector2(41, -6), Vector2(25, -3)]), Color("e8b34e"))
-	draw_circle(Vector2(21, -12), 2, Color.BLACK)
-	draw_line(Vector2(-8, 13), Vector2(-14, 20), Color("553f2f"), 2)
-	draw_line(Vector2(4, 14), Vector2(9, 21), Color("553f2f"), 2)
+	var flap_speed := 14.0 if duck.status == "escaping" else 8.0
+	var frame_index := int(float(duck.age) * flap_speed + float(duck.phase)) % DUCK_FRAMES.size()
+	var frame: int = DUCK_FRAMES[frame_index]
+	var angle := 0.0
+	if duck.status == "hit":
+		frame = 2
+		angle = direction * lerpf(0.0, PI / 2.0, minf(float(duck.status_age) / 0.25, 1.0))
+	elif duck.status == "escaping":
+		angle = -direction * lerpf(0.0, PI / 3.0, minf(float(duck.status_age) / 0.25, 1.0))
+	draw_set_transform(point, angle, Vector2(direction, 1.0))
+	draw_texture_rect_region(DUCK_TEXTURE, Rect2(-36, -36, 72, 72), Rect2(frame * 128, 0, 128, 128), DUCK_TINTS[int(duck.variant)])
 	draw_set_transform(Vector2.ZERO)
-
-func _draw_mascot() -> void:
-	var x := 548.0
-	var y := 330.0
-	draw_rect(Rect2(x - 22, y - 54, 44, 54), Color("a86d43"))
-	draw_colored_polygon(PackedVector2Array([
-		Vector2(x - 22, y - 35), Vector2(x - 43, y - 18), Vector2(x - 21, y - 12)
-	]), Color("75472f"))
-	draw_circle(Vector2(x, y - 66), 24, Color("b77a4a"))
-	draw_colored_polygon(PackedVector2Array([
-		Vector2(x - 23, y - 82), Vector2(x - 36, y - 55), Vector2(x - 17, y - 63)
-	]), Color("68412e"))
-	draw_colored_polygon(PackedVector2Array([
-		Vector2(x + 23, y - 82), Vector2(x + 36, y - 55), Vector2(x + 17, y - 63)
-	]), Color("68412e"))
-	draw_circle(Vector2(x, y - 60), 18, Color("d89b66"))
-	draw_circle(Vector2(x, y - 68), 5, Color("352820"))
-	draw_circle(Vector2(x - 9, y - 74), 3, Color.BLACK)
-	draw_circle(Vector2(x + 9, y - 74), 3, Color.BLACK)
-	if mascot_happy and mascot_left > 0.0:
-		draw_arc(Vector2(x, y - 55), 11, 0.25, PI - 0.25, 12, Color("4c3023"), 3)
-	draw_line(Vector2(x - 16, y - 20), Vector2(x - 30, y), Color("68412e"), 9)
-	draw_line(Vector2(x + 16, y - 20), Vector2(x + 30, y), Color("68412e"), 9)
 
 func _draw_crosshair(point: Vector2) -> void:
 	draw_circle(point, 9, Color.WHITE, false, 1.0)

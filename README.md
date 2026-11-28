@@ -2,8 +2,8 @@
 
 An original, Duck Hunt-inspired arcade game for Godot 4. Fly into five
 two-duck pairs per round, shoot with a mouse or calibrated laser lightgun, and
-meet the growing hit requirement to advance. All artwork, scenery and mascot
-behavior are original and drawn in GDScript; this project is not a ROM or an
+meet the growing hit requirement to advance. The scenery and animated birds
+use generated photorealistic artwork; this project is not a ROM or an
 asset-for-asset recreation.
 
 ## Play

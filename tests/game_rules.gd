@@ -43,7 +43,25 @@ func _run() -> void:
 	game._shoot(Vector2.ZERO)
 	check(game.rules.shots_left == 0 and game.rules.consecutive_misses == 2, "empty pair cannot fire extra shots")
 	game._tick_game(game.rules.flight_seconds() + 10.0)
-	check(game.rules.resolved == 2 and game.pair_result_left > 0.0, "remaining duck escapes and pair resolves")
+	check(game.rules.resolved == 2 and game.pair_result_left == 0.0, "pair waits for the escape animation")
+	game._tick_game(2.0)
+	check(game.pair_result_left > 0.0 and game.ducks[1].status == "escaped", "pair ends after the duck leaves the screen")
+
+	game._start_game()
+	game._begin_round()
+	game.rules.pair_number = 5
+	game.rules.resolved = 8
+	game.rules.hits = 8
+	for target in game.ducks:
+		target.position = Vector2(100.0 + 300.0 * game.rules.shots_fired, 120.0)
+		game._shoot(target.position)
+	game._tick_game(0.1)
+	check(game.state == "playing" and game.ducks.all(func(target: Dictionary) -> bool: return target.status == "hit" and target.status_age > 0.0), "round waits while shot ducks fall")
+	for step in range(120):
+		if game.state != "playing":
+			break
+		game._tick_game(1.0 / 60.0)
+	check(game.state == "round_clear", "round ends after shot ducks finish falling")
 
 	game.rules.begin_round(1)
 	for pair in range(5):
