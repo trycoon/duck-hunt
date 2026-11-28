@@ -266,6 +266,25 @@ class Bridge:
         ok, encoded = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 85])
         return encoded.tobytes() if ok else None
 
+    def get_calibration_detection(self):
+        mapper = self.mapper
+        if mapper is None:
+            raise ValueError("Save a calibration first")
+        frames = self.camera.snapshots()
+        now = time.monotonic()
+        if not frames or now - frames[-1].timestamp > .5:
+            raise RuntimeError("No fresh camera frame")
+        for frame in reversed(frames):
+            if now - frame.timestamp > .3:
+                break
+            laser = find_laser_cluster(frame.image)
+            if laser is not None:
+                point = mapper.project((laser.x, laser.y))
+                if point is None:
+                    return {"found": False}
+                return {"found": True, "x": point[0], "y": point[1]}
+        return {"found": False}
+
     def start_http(self):
         bridge = self
         class Handler(BaseHTTPRequestHandler):
@@ -302,6 +321,13 @@ class Bridge:
                         self.reply(503, {"error": "No fresh camera frame"})
                         return
                     self.reply(200, preview, "image/jpeg")
+                elif self.path == "/calibration/detection":
+                    try:
+                        self.reply(200, bridge.get_calibration_detection())
+                    except ValueError as exc:
+                        self.reply(409, {"error": str(exc)})
+                    except RuntimeError as exc:
+                        self.reply(503, {"error": str(exc)})
                 elif self.path == "/detector/settings":
                     self.reply(200, {"detector": bridge.config.get("detector", {})})
                 elif self.path == "/camera/exposure":

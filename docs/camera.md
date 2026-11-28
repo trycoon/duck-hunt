@@ -155,7 +155,9 @@ used to fit either mapping; the repeated corners and center are independent
 clicks, not independent target locations. This measures mapping and clicking
 error, not laser detection, gun aim, or trigger timing.
 
-**Black Screen Preview** hides the camera image and controls so the laser can
-be tested against a black display; press Escape or click to return. Test with
-the real laser as well: the shot detector uses fixed red thresholds, while
-the calibration preview uses the adjustable detector settings.
+**Test Calibration** hides the camera image and controls and shows a blue circle
+at the detected laser position on a black display. The indicator uses the saved
+mapping and the same fixed red thresholds as shots. Recent camera frames are
+checked so brief laser pulses can be seen; the circle disappears shortly after
+the laser is no longer detected. Press Escape or click to return. The adjustable
+detector settings do not affect shots or this test.

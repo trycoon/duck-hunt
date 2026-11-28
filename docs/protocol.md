@@ -97,7 +97,8 @@ All endpoints bind only to `127.0.0.1`. No internet is used during gameplay.
 
 * UDP 4242: bridge -> Godot shot/status JSON.
 * UDP 4243: simulated trigger commands, accepted only by the mock camera.
-* HTTP 4244: `GET /frame.jpg`, `GET /status`, `GET /calibration`, `POST /calibration`, `POST /calibration/measure`.
+* HTTP 4244: `GET /frame.jpg`, `GET /status`, `GET /calibration`,
+  `GET /calibration/detection`, `POST /calibration`, `POST /calibration/measure`.
 
 ```json
 {"type":"shot","id":"session:42:1","found":true,"x":0.45,"y":0.62,"fired_at":1791759600.0,"latency_ms":67}
@@ -109,6 +110,9 @@ Calibration POST accepts four corners or nine points in the order above:
 `{"corners":[[0,0],[1,0],[1,1],[0,1]]}`. Measurement POST
 `{"point":[0.5,0.5]}` returns unbounded `screen_point` and
 `four_point_screen_point` coordinates for the saved and four-corner mappings.
+Detection GET returns `{"found":true,"x":0.45,"y":0.62}` for a recent laser
+detection in the saved calibration area, or `{"found":false}` if none is found.
+It returns an error if calibration or fresh camera frames are unavailable.
 
 Arduino example: `firmware/esp32_gunslinger/esp32_gunslinger.ino`. Adapt pins to
 your existing button/laser-driver circuit and compile with the ESP32 Arduino

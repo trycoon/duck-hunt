@@ -33,19 +33,18 @@ func _run() -> void:
 	verify(game.camera_texture == initial_preview, "camera preview texture updates in place")
 	var preview_button: Button
 	for item in game.buttons:
-		if item.node.text == "BLACK SCREEN PREVIEW":
+		if item.node.text == "TEST CALIBRATION":
 			preview_button = item.node
 			break
-	verify(preview_button != null, "black screen preview is available")
+	verify(preview_button != null, "calibration test is available")
 	if preview_button == null:
 		game.free()
 		quit(1)
 		return
 	preview_button.pressed.emit()
-	verify(game.show_detection_preview and not game.ui.visible, "black screen preview hides calibration controls")
-	await wait_for(func() -> bool: return not game.preview_busy)
-	game.camera_texture = null
-	verify(await wait_for(func() -> bool: return game.camera_texture != null), "detection preview continues processing camera frames while hidden")
+	verify(game.show_detection_preview and not game.ui.visible, "calibration test hides camera and controls")
+	verify(await wait_for(func() -> bool: return not game.test_detection_error.is_empty()), "uncalibrated test reports an error")
+	verify(not game.test_detection_found and game.camera_texture == initial_preview, "uncalibrated test does not display a detection or camera image")
 	var click := InputEventMouseButton.new()
 	click.button_index = MOUSE_BUTTON_LEFT
 	click.pressed = true
@@ -72,6 +71,15 @@ func _run() -> void:
 	verify(game.calibration_points.size() == 9, "nine preview clicks record calibration points")
 	game._save_calibration()
 	verify(await wait_for(func() -> bool: return game.calibration_saved), "HTTP calibration save is acknowledged")
+	preview_button.pressed.emit()
+	await create_timer(0.5).timeout
+	verify(game.test_detection_error.is_empty() and not game.test_detection_found, "calibrated test stays clear without a laser")
+	game.command_udp.put_packet(JSON.stringify({"type": "simulate", "x": 0.36, "y": 0.61}).to_utf8_buffer())
+	verify(await wait_for(func() -> bool: return game.test_detection_found), "calibration test detects the mock laser")
+	verify(game.test_detection_point.distance_to(Vector2(0.36, 0.61) * game.SIZE) < 4.0, "blue indicator uses mapped screen coordinates")
+	verify(await wait_for(func() -> bool: return not game.test_detection_found, 2.0), "calibration indicator clears after the laser disappears")
+	game._unhandled_input(escape)
+	verify(not game.show_detection_preview and game.ui.visible, "escape restores calibration controls after detection")
 	game._show_accuracy_test()
 	verify(game.state == "calibration_test", "accuracy test opens with a saved calibration")
 	var test_camera_points := calibration_camera_points.slice(0, 4)

@@ -59,6 +59,11 @@ var camera_texture: ImageTexture
 var preview_timer := 0.0
 var preview_busy := false
 var preview_error := "Start the camera bridge to see a preview."
+var preview_request_is_test := false
+var test_detection_found := false
+var test_detection_point := Vector2.ZERO
+var test_detection_ttl := 0.0
+var test_detection_error := ""
 var calibration_points: Array[Vector2] = []
 var saved_points: Array[Vector2] = []
 var calibration_saved := false
@@ -408,7 +413,7 @@ func _show_calibration() -> void:
 	_button("+", Rect2(534, 192, 28, 20), func() -> void:
 		detector_settings["min_red_excess"] = mini(255, int(detector_settings.get("min_red_excess", 55)) + 5)
 		_save_detector_settings())
-	_button("BLACK SCREEN PREVIEW", Rect2(360, 224, 202, 23), func() -> void:
+	_button("TEST CALIBRATION", Rect2(360, 224, 202, 23), func() -> void:
 		_set_detection_preview(true))
 	_button("-", Rect2(500, 260, 28, 20), func() -> void:
 		camera_exposure_us = maxi(100, camera_exposure_us - 1000)
@@ -444,9 +449,15 @@ func _measure_calibration(point: Vector2) -> void:
 		_notice("Camera bridge unavailable")
 
 func _set_detection_preview(enabled: bool) -> void:
+	if preview_busy:
+		camera_request.cancel_request()
+		preview_busy = false
 	show_detection_preview = enabled
 	ui.visible = not enabled
-	preview_timer = 0.0
+	preview_timer = 0.35 if enabled else 0.0
+	test_detection_found = false
+	test_detection_ttl = 0.0
+	test_detection_error = ""
 	queue_redraw()
 
 func _save_detector_settings() -> void:
@@ -544,6 +555,35 @@ func _config_received(_result: int, code: int, _headers: PackedStringArray, body
 
 func _camera_received(_result: int, code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
 	preview_busy = false
+	if preview_request_is_test:
+		if state != "calibration" or not show_detection_preview:
+			return
+		test_detection_found = false
+		if code != 200:
+			var error: Variant = JSON.parse_string(body.get_string_from_utf8())
+			test_detection_error = str(error.get("error", "Camera bridge unavailable")) if error is Dictionary else "Camera bridge unavailable"
+			return
+		var result: Variant = JSON.parse_string(body.get_string_from_utf8())
+		if not result is Dictionary or typeof(result.get("found")) != TYPE_BOOL:
+			test_detection_error = "Invalid detection response"
+			return
+		if result.found:
+			var x: Variant = result.get("x")
+			var y: Variant = result.get("y")
+			if typeof(x) not in [TYPE_INT, TYPE_FLOAT] or typeof(y) not in [TYPE_INT, TYPE_FLOAT]:
+				test_detection_error = "Invalid detection coordinates"
+				return
+			var point := Vector2(float(x), float(y))
+			if not point.is_finite() or point.x < 0.0 or point.x > 1.0 or point.y < 0.0 or point.y > 1.0:
+				test_detection_error = "Invalid detection coordinates"
+				return
+			test_detection_point = point * SIZE
+			test_detection_found = true
+			test_detection_ttl = 0.4
+		test_detection_error = ""
+		return
+	if state == "calibration" and show_detection_preview:
+		return
 	if code != 200:
 		preview_error = "No camera preview. Check the bridge."
 		return
@@ -563,6 +603,9 @@ func _process(delta: float) -> void:
 	_check_bridge_connection(now)
 	Input.mouse_mode = Input.MOUSE_MODE_HIDDEN if (state == "playing" and input_mode == "Lightgun") or (state == "calibration" and show_detection_preview) else Input.MOUSE_MODE_VISIBLE
 	message_left = maxf(0.0, message_left - delta)
+	test_detection_ttl = maxf(0.0, test_detection_ttl - delta)
+	if test_detection_ttl == 0.0:
+		test_detection_found = false
 	muzzle_flash = maxf(0.0, muzzle_flash - delta)
 	for shot in shots:
 		shot.ttl -= delta
@@ -589,10 +632,14 @@ func _process(delta: float) -> void:
 			preview_timer -= delta
 			if preview_timer <= 0.0 and not preview_busy:
 				preview_timer = 0.15
+				preview_request_is_test = state == "calibration" and show_detection_preview
 				preview_busy = camera_request.request(
-					"http://127.0.0.1:4244/calibration/preview.jpg"
-					if show_detection_preview else "http://127.0.0.1:4244/frame.jpg"
+					"http://127.0.0.1:4244/calibration/detection"
+					if preview_request_is_test else "http://127.0.0.1:4244/frame.jpg"
 				) == OK
+				if not preview_busy and preview_request_is_test:
+					test_detection_found = false
+					test_detection_error = "Camera bridge unavailable"
 	queue_redraw()
 	marker_overlay.queue_redraw()
 
@@ -795,6 +842,10 @@ func _unhandled_input(event: InputEvent) -> void:
 func _draw() -> void:
 	if state == "calibration" and show_detection_preview:
 		draw_rect(Rect2(Vector2.ZERO, SIZE), Color.BLACK)
+		if test_detection_found:
+			draw_arc(test_detection_point, 16.0, 0.0, TAU, 48, Color.BLUE, 3.0)
+		if not test_detection_error.is_empty():
+			_center(test_detection_error, 30, 12, Color.WHITE)
 		return
 	_draw_field()
 	if state in ["playing", "paused", "round_clear", "gameover"]:

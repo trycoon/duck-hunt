@@ -9,7 +9,7 @@ The automated suite verifies:
 * Threshold evaluation only after the round's ten ducks resolve
 * Score and input-mode persistence
 * Camera preview, nine-point calibration, mouse-based accuracy checks, legacy
-  four-corner mapping and black-screen preview controls
+  four-corner mapping and black-screen calibration test detection
 * Compact laser-cluster selection with competing red regions
 * Mock laser menu activation and a hit on a moving duck
 * Duplicate lightgun results and bridge disconnection handling

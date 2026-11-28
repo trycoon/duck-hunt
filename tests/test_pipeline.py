@@ -81,6 +81,41 @@ class PipelineTests(unittest.TestCase):
         self.assertFalse(event["found"])
         self.assertEqual(event["reason"], "not calibrated")
 
+    def test_calibration_test_detects_mapped_laser_and_clears(self):
+        url = "http://127.0.0.1:4244/calibration/detection"
+        with self.assertRaises(urllib.error.HTTPError) as error:
+            urllib.request.urlopen(url, timeout=2)
+        self.assertEqual(error.exception.code, 409)
+        error.exception.close()
+        self.calibrate()
+        with urllib.request.urlopen(url, timeout=2) as response:
+            self.assertFalse(json.load(response)["found"])
+        self.sender.sendto(json.dumps({"type": "simulate", "x": .36, "y": .61}).encode(), ("127.0.0.1", 4243))
+        deadline = time.monotonic() + 2
+        while time.monotonic() < deadline:
+            with urllib.request.urlopen(url, timeout=2) as response:
+                detection = json.load(response)
+            if detection["found"]:
+                break
+            time.sleep(.02)
+        self.assertTrue(detection["found"])
+        self.assertAlmostEqual(detection["x"], .36, delta=.01)
+        self.assertAlmostEqual(detection["y"], .61, delta=.01)
+        self.sender.sendto(json.dumps({"type": "simulate", "x": .73, "y": .28}).encode(), ("127.0.0.1", 4243))
+        deadline = time.monotonic() + 2
+        while time.monotonic() < deadline:
+            with urllib.request.urlopen(url, timeout=2) as response:
+                detection = json.load(response)
+            if detection["found"] and abs(detection["x"] - .73) < .01:
+                break
+            time.sleep(.02)
+        self.assertTrue(detection["found"])
+        self.assertAlmostEqual(detection["x"], .73, delta=.01)
+        self.assertAlmostEqual(detection["y"], .28, delta=.01)
+        time.sleep(.8)
+        with urllib.request.urlopen(url, timeout=2) as response:
+            self.assertFalse(json.load(response)["found"])
+
     def test_calibration_persists_and_full_pipeline_maps_shot(self):
         self.calibrate()
         self.assertTrue(self.config.exists())

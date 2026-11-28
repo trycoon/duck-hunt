@@ -45,8 +45,8 @@ Start Godot separately. In **Calibration**, click each yellow target in the
 camera preview. For edge targets click the screen's outer edge; for interior
 targets click the center. Save all nine points, then use **Check Accuracy** to
 compare fresh mouse clicks against the saved and four-corner mappings.
-Use **Black Screen Preview** to test the laser against a black display; press
-Escape or click to return. Select Lightgun, place the mouse
+Use **Test Calibration** to see a blue circle at the detected laser position
+against a black display; press Escape or click to return. Select Lightgun, place the mouse
 where a shot should land and press F8. The mock camera, detector, normalized
 mapping and UDP protocol then drive the real lightgun path.
 
