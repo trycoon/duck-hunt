@@ -41,8 +41,12 @@ python3 -m venv .venv
 .venv/bin/python bridge/bridge.py --mock
 ```
 
-Start Godot separately. In **Calibration**, select the projected image's four
-corners in TL, TR, BR, BL order, then save. Select Lightgun, place the mouse
+Start Godot separately. In **Calibration**, click each yellow target in the
+camera preview. For edge targets click the screen's outer edge; for interior
+targets click the center. Save all nine points, then use **Check Accuracy** to
+compare fresh mouse clicks against the saved and four-corner mappings.
+Use **Black Screen Preview** to test the laser against a black display; press
+Escape or click to return. Select Lightgun, place the mouse
 where a shot should land and press F8. The mock camera, detector, normalized
 mapping and UDP protocol then drive the real lightgun path.
 

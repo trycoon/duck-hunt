@@ -3,6 +3,16 @@ extends Node2D
 const RoundRules := preload("res://scripts/round_rules.gd")
 const SIZE := Vector2(640, 360)
 const PREVIEW := Rect2(18, 74, 320, 240)
+const CALIBRATION_MARKER_SIZE := 14.0
+const CALIBRATION_TARGETS := [
+	Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1),
+	Vector2(0.5, 0), Vector2(1, 0.5), Vector2(0.5, 1), Vector2(0, 0.5), Vector2(0.5, 0.5),
+]
+const CALIBRATION_NAMES := ["TOP LEFT", "TOP RIGHT", "BOTTOM RIGHT", "BOTTOM LEFT", "TOP", "RIGHT", "BOTTOM", "LEFT", "CENTER"]
+const ACCURACY_TARGETS := [
+	Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1), Vector2(0.5, 0.5),
+	Vector2(0.25, 0.25), Vector2(0.75, 0.25), Vector2(0.75, 0.75), Vector2(0.25, 0.75),
+]
 const BRIDGE_TIMEOUT := 3.0
 const WAVE_RESULT_HOLD := 1.25
 const INTRO_SECONDS := 1.4
@@ -35,6 +45,7 @@ var message_left := 0.0
 var muzzle_flash := 0.0
 
 var ui: Control
+var marker_overlay: Node2D
 var buttons: Array[Dictionary] = []
 var font: Font
 var highscores: Dictionary = {}
@@ -52,6 +63,10 @@ var calibration_points: Array[Vector2] = []
 var saved_points: Array[Vector2] = []
 var calibration_saved := false
 var calibration_post_pending := false
+var measurement_pending := false
+var measurement_errors: Array[float] = []
+var four_point_errors: Array[float] = []
+var measurement_delta := Vector2.ZERO
 var detector_load_pending := false
 var bridge_status := "Camera bridge offline"
 var bridge_last_seen := -100.0
@@ -80,6 +95,10 @@ func _ready() -> void:
 	ui.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	ui.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(ui)
+	marker_overlay = Node2D.new()
+	marker_overlay.z_index = 10
+	marker_overlay.draw.connect(_draw_calibration_markers)
+	add_child(marker_overlay)
 	bridge_disconnect_dialog = AcceptDialog.new()
 	bridge_disconnect_dialog.title = "Bridge disconnected"
 	bridge_disconnect_dialog.dialog_text = "Connection to the camera bridge was lost. Check that the bridge is running."
@@ -360,18 +379,23 @@ func _resume_game() -> void:
 	state = paused_state
 
 func _show_calibration() -> void:
+	if measurement_pending:
+		config_request.cancel_request()
 	state = "calibration"
 	_clear_ui()
 	calibration_points.clear()
 	calibration_saved = false
+	measurement_pending = false
 	preview_timer = 0.0
 	show_detection_preview = false
+	ui.show()
 	detector_settings_pending = false
 	config_request.request("http://127.0.0.1:4244/calibration")
 	_button("RESET", Rect2(360, 109, 92, 23), func() -> void:
 		calibration_points.clear()
 		calibration_saved = false)
 	_button("SAVE", Rect2(463, 109, 92, 23), _save_calibration)
+	_button("CHECK ACCURACY", Rect2(360, 134, 202, 20), _show_accuracy_test)
 	_button("-", Rect2(500, 166, 28, 20), func() -> void:
 		detector_settings["min_red"] = maxi(0, int(detector_settings.get("min_red", 210)) - 10)
 		_save_detector_settings())
@@ -384,8 +408,8 @@ func _show_calibration() -> void:
 	_button("+", Rect2(534, 192, 28, 20), func() -> void:
 		detector_settings["min_red_excess"] = mini(255, int(detector_settings.get("min_red_excess", 55)) + 5)
 		_save_detector_settings())
-	_button("DETECTION PREVIEW", Rect2(360, 224, 202, 23), func() -> void:
-		show_detection_preview = not show_detection_preview)
+	_button("BLACK SCREEN PREVIEW", Rect2(360, 224, 202, 23), func() -> void:
+		_set_detection_preview(true))
 	_button("-", Rect2(500, 260, 28, 20), func() -> void:
 		camera_exposure_us = maxi(100, camera_exposure_us - 1000)
 		_save_camera_exposure())
@@ -393,6 +417,37 @@ func _show_calibration() -> void:
 		camera_exposure_us = mini(100000, camera_exposure_us + 1000)
 		_save_camera_exposure())
 	_button("BACK", Rect2(360, 306, 202, 26), _show_menu)
+
+func _show_accuracy_test() -> void:
+	if saved_points.is_empty():
+		_notice("Save a calibration first")
+		return
+	state = "calibration_test"
+	_clear_ui()
+	measurement_errors.clear()
+	four_point_errors.clear()
+	measurement_delta = Vector2.ZERO
+	measurement_pending = false
+	preview_timer = 0.0
+	_button("BACK", Rect2(360, 306, 202, 26), _show_calibration)
+
+func _measure_calibration(point: Vector2) -> void:
+	if measurement_pending or measurement_errors.size() >= ACCURACY_TARGETS.size():
+		return
+	measurement_pending = config_request.request(
+		"http://127.0.0.1:4244/calibration/measure",
+		PackedStringArray(["Content-Type: application/json"]),
+		HTTPClient.METHOD_POST,
+		JSON.stringify({"point": [point.x, point.y]})
+	) == OK
+	if not measurement_pending:
+		_notice("Camera bridge unavailable")
+
+func _set_detection_preview(enabled: bool) -> void:
+	show_detection_preview = enabled
+	ui.visible = not enabled
+	preview_timer = 0.0
+	queue_redraw()
 
 func _save_detector_settings() -> void:
 	detector_settings_pending = config_request.request(
@@ -411,8 +466,8 @@ func _save_camera_exposure() -> void:
 	) == OK
 
 func _save_calibration() -> void:
-	if calibration_points.size() != 4:
-		_notice("Select all four corners first")
+	if calibration_points.size() != CALIBRATION_TARGETS.size():
+		_notice("Select all nine targets first")
 		return
 	var points: Array = []
 	for point in calibration_points:
@@ -437,14 +492,34 @@ func _config_received(_result: int, code: int, _headers: PackedStringArray, body
 			detail = str(parsed.get("error", detail))
 		if camera_exposure_pending:
 			_notice("Exposure control not supported: " + detail)
-		elif detector_settings_pending or calibration_post_pending:
+		elif detector_settings_pending or calibration_post_pending or measurement_pending:
 			_notice(detail)
 		detector_settings_pending = false
 		calibration_post_pending = false
 		camera_exposure_pending = false
 		detector_load_pending = false
+		measurement_pending = false
 		return
-	if parsed.has("detector"):
+	if parsed.has("screen_point") and measurement_pending:
+		measurement_pending = false
+		var values: Variant = parsed.screen_point
+		var four_values: Variant = parsed.get("four_point_screen_point")
+		if state != "calibration_test":
+			return
+		if not values is Array or values.size() != 2 or not four_values is Array or four_values.size() != 2 or measurement_errors.size() >= ACCURACY_TARGETS.size():
+			_notice("Invalid measurement response")
+			return
+		var screen_point := Vector2(float(values[0]), float(values[1]))
+		var four_point := Vector2(float(four_values[0]), float(four_values[1]))
+		four_point_errors.append(((four_point - ACCURACY_TARGETS[measurement_errors.size()]) * SIZE).length())
+		measurement_delta = (screen_point - ACCURACY_TARGETS[measurement_errors.size()]) * SIZE
+		measurement_errors.append(measurement_delta.length())
+		return
+	if measurement_pending:
+		measurement_pending = false
+		_notice("Invalid measurement response")
+		return
+	if parsed.has("detector") and not parsed.has("corners"):
 		detector_settings = parsed.detector
 		detector_settings_pending = false
 		detector_load_pending = false
@@ -486,7 +561,7 @@ func _process(delta: float) -> void:
 	_poll_input()
 	var now := Time.get_ticks_msec() / 1000.0
 	_check_bridge_connection(now)
-	Input.mouse_mode = Input.MOUSE_MODE_HIDDEN if state == "playing" and input_mode == "Lightgun" else Input.MOUSE_MODE_VISIBLE
+	Input.mouse_mode = Input.MOUSE_MODE_HIDDEN if (state == "playing" and input_mode == "Lightgun") or (state == "calibration" and show_detection_preview) else Input.MOUSE_MODE_VISIBLE
 	message_left = maxf(0.0, message_left - delta)
 	muzzle_flash = maxf(0.0, muzzle_flash - delta)
 	for shot in shots:
@@ -510,7 +585,7 @@ func _process(delta: float) -> void:
 			if state_left <= 0.0:
 				high_round += 1
 				_begin_round()
-		"calibration":
+		"calibration", "calibration_test":
 			preview_timer -= delta
 			if preview_timer <= 0.0 and not preview_busy:
 				preview_timer = 0.15
@@ -519,6 +594,7 @@ func _process(delta: float) -> void:
 					if show_detection_preview else "http://127.0.0.1:4244/frame.jpg"
 				) == OK
 	queue_redraw()
+	marker_overlay.queue_redraw()
 
 func _tick_game(delta: float) -> void:
 	elapsed += delta
@@ -656,7 +732,7 @@ func _poll_input() -> void:
 			continue
 		if data.get("type") == "status":
 			_bridge_status_received(str(data.get("message", "Camera bridge connected")), Time.get_ticks_msec() / 1000.0)
-		elif data.get("type") == "lightgun_trigger" and input_mode == "Lightgun" and state != "calibration":
+		elif data.get("type") == "lightgun_trigger" and input_mode == "Lightgun" and state not in ["calibration", "calibration_test"]:
 			var trigger_id := str(data.get("id", ""))
 			if trigger_id.is_empty() or trigger_id in seen_triggers:
 				continue
@@ -668,7 +744,7 @@ func _poll_input() -> void:
 			current_shot_id = trigger_id
 			black_screen_active = true
 			black_screen_elapsed = 0.0
-		elif data.get("type") == "shot" and input_mode == "Lightgun" and state != "calibration":
+		elif data.get("type") == "shot" and input_mode == "Lightgun" and state not in ["calibration", "calibration_test"]:
 			var identifier := str(data.get("id", ""))
 			var age := Time.get_unix_time_from_system() - float(data.get("fired_at", 0.0))
 			if identifier.is_empty() or identifier in seen_shots or age > 0.8 or age < -1.0:
@@ -686,7 +762,11 @@ func _poll_input() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
 		if event.keycode == KEY_ESCAPE:
-			if state in ["playing", "intro", "round_clear"]:
+			if state == "calibration" and show_detection_preview:
+				_set_detection_preview(false)
+			elif state == "calibration_test":
+				_show_calibration()
+			elif state in ["playing", "intro", "round_clear"]:
 				_pause()
 			elif state == "paused":
 				_resume_game()
@@ -699,14 +779,23 @@ func _unhandled_input(event: InputEvent) -> void:
 			var position := get_global_mouse_position() / SIZE
 			command_udp.put_packet(JSON.stringify({"type": "simulate", "x": position.x, "y": position.y}).to_utf8_buffer())
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		if state == "calibration" and show_detection_preview:
+			_set_detection_preview(false)
+			return
 		if state == "calibration" and PREVIEW.has_point(event.position):
-			if calibration_points.size() < 4:
+			if calibration_points.size() < CALIBRATION_TARGETS.size():
 				calibration_points.append((event.position - PREVIEW.position) / PREVIEW.size)
+			return
+		if state == "calibration_test" and PREVIEW.has_point(event.position):
+			_measure_calibration((event.position - PREVIEW.position) / PREVIEW.size)
 			return
 		if input_mode == "Mouse":
 			_shoot(event.position)
 
 func _draw() -> void:
+	if state == "calibration" and show_detection_preview:
+		draw_rect(Rect2(Vector2.ZERO, SIZE), Color.BLACK)
+		return
 	_draw_field()
 	if state in ["playing", "paused", "round_clear", "gameover"]:
 		for duck in ducks:
@@ -726,6 +815,8 @@ func _draw() -> void:
 			draw_rect(Rect2(0, 336, 640, 24), Color(1.0, 0.95, 0.7, 0.18))
 	if state == "calibration":
 		_draw_calibration()
+	elif state == "calibration_test":
+		_draw_accuracy_test()
 	elif state in ["menu", "scores", "paused", "intro", "round_clear", "gameover"]:
 		_draw_overlay()
 	if message_left > 0.0:
@@ -814,18 +905,69 @@ func _draw_calibration() -> void:
 		var position: Vector2 = PREVIEW.position + points[index] * PREVIEW.size
 		draw_circle(position, 4, Color("67e5d0"))
 		_text(str(index + 1), position + Vector2(6, -5), 11, Color("67e5d0"))
-		if index > 0:
+		if index > 0 and index < 4:
 			draw_line(PREVIEW.position + points[index - 1] * PREVIEW.size, position, Color("67e5d0"))
-	if points.size() == 4:
+	if points.size() >= 4:
 		draw_line(PREVIEW.position + points[3] * PREVIEW.size, PREVIEW.position + points[0] * PREVIEW.size, Color("67e5d0"))
 	var center := PREVIEW.position + PREVIEW.size * 0.5
 	draw_line(center + Vector2(-12, 0), center + Vector2(12, 0), Color("00ffff"))
 	draw_line(center + Vector2(0, -12), center + Vector2(0, 12), Color("00ffff"))
-	_text("1. SELECT PROJECTOR CORNERS TL, TR, BR, BL", Vector2(360, 72), 10)
-	_text("Points: %d / 4" % calibration_points.size(), Vector2(360, 91), 11, Color("b9d8be"))
+	_text("1. CLICK YELLOW TARGET IN CAMERA VIEW", Vector2(360, 72), 10)
+	var next_target: String = CALIBRATION_NAMES[calibration_points.size()] if calibration_points.size() < CALIBRATION_TARGETS.size() else "READY TO SAVE"
+	_text("%d / 9  %s" % [calibration_points.size(), next_target], Vector2(360, 91), 11, Color("b9d8be"))
 	_text("2. LASER DETECTION", Vector2(360, 158), 10)
 	_text("Min red %d" % detector_settings.get("min_red", 210), Vector2(360, 179), 10)
 	_text("Red excess %d" % detector_settings.get("min_red_excess", 55), Vector2(360, 205), 10)
-	_text("ON" if show_detection_preview else "OFF", Vector2(574, 240), 10, Color("ffe58b"))
 	_text("3. CAMERA EXPOSURE  %d us" % camera_exposure_us, Vector2(360, 274), 10)
 	_text("SAVED" if calibration_saved else "Not saved", Vector2(360, 347), 10, Color("67e58d") if calibration_saved else Color("b9d8be"))
+	_text("Preview: Esc or click to return", Vector2(360, 292), 10)
+
+func _draw_accuracy_test() -> void:
+	draw_rect(Rect2(Vector2.ZERO, SIZE), Color("192d32"))
+	_center("CALIBRATION ACCURACY", 31, 18)
+	_text("CAMERA PREVIEW", Vector2(18, 64), 11)
+	draw_rect(PREVIEW, Color("101719"))
+	if camera_texture:
+		draw_texture_rect(camera_texture, PREVIEW, false)
+	else:
+		_text(preview_error, Vector2(34, 190), 10)
+	_text("CLICK THE YELLOW TARGET IN THE CAMERA", Vector2(360, 72), 10)
+	_text("Use the outer edge for edge targets.", Vector2(360, 90), 10)
+	_text("Test points: %d / %d" % [measurement_errors.size(), ACCURACY_TARGETS.size()], Vector2(360, 120), 12)
+	if not measurement_errors.is_empty():
+		var total := 0.0
+		var four_total := 0.0
+		var worst := 0.0
+		var four_worst := 0.0
+		for index in range(measurement_errors.size()):
+			total += measurement_errors[index]
+			four_total += four_point_errors[index]
+			worst = maxf(worst, measurement_errors[index])
+			four_worst = maxf(four_worst, four_point_errors[index])
+		_text("Last: %.1f px  (x %+.1f, y %+.1f)" % [measurement_errors[-1], measurement_delta.x, measurement_delta.y], Vector2(360, 155), 10)
+		_text("Saved map: mean %.1f, worst %.1f px" % [total / measurement_errors.size(), worst], Vector2(360, 178), 10)
+		_text("Four corners: mean %.1f, worst %.1f px" % [four_total / measurement_errors.size(), four_worst], Vector2(360, 198), 10)
+	if measurement_errors.size() == ACCURACY_TARGETS.size():
+		_text("Test complete", Vector2(360, 231), 12, Color("67e58d"))
+	elif measurement_pending:
+		_text("Measuring...", Vector2(360, 231), 11)
+	_text("Game pixels (640 x 360).", Vector2(360, 268), 10)
+
+func _draw_calibration_markers() -> void:
+	if state not in ["calibration", "calibration_test"] or show_detection_preview:
+		return
+	var active := Vector2(-1, -1)
+	if state == "calibration" and calibration_points.size() < CALIBRATION_TARGETS.size():
+		active = CALIBRATION_TARGETS[calibration_points.size()]
+	elif state == "calibration_test" and measurement_errors.size() < ACCURACY_TARGETS.size():
+		active = ACCURACY_TARGETS[measurement_errors.size()]
+	for point in CALIBRATION_TARGETS.slice(0, 4):
+		_draw_calibration_marker(point, Color("ffe58b") if point == active else Color.WHITE)
+	if active.x >= 0 and active not in CALIBRATION_TARGETS.slice(0, 4):
+		_draw_calibration_marker(active, Color("ffe58b"))
+
+func _draw_calibration_marker(point: Vector2, color: Color) -> void:
+	var position := point * SIZE - Vector2.ONE * CALIBRATION_MARKER_SIZE / 2.0
+	position.x = clampf(position.x, 0, SIZE.x - CALIBRATION_MARKER_SIZE)
+	position.y = clampf(position.y, 0, SIZE.y - CALIBRATION_MARKER_SIZE)
+	marker_overlay.draw_rect(Rect2(position, Vector2.ONE * CALIBRATION_MARKER_SIZE), color)

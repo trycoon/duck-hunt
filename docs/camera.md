@@ -48,8 +48,10 @@ cp -n bridge/config.example.json ~/.config/duck-hunt/bridge.json
 
 The examples below show only the **`camera` object**, not the entire
 configuration. Replace or edit that object in `bridge.json`; keep the existing
-`ble`, `detector` and `corners` entries. Recalibrate when changing the camera
-or its position.
+`ble`, `detector` and `corners` entries. Recalibrate when changing the camera,
+its position, resolution, or crop. Laser coordinates are normalized using the
+actual captured frame dimensions; detection thresholds may still need tuning
+for a different resolution.
 
 USB webcam:
 
@@ -139,6 +141,21 @@ Common problems:
   A camera listed there is not necessarily usable with the requested controls.
 
 After changing settings, close and restart the game, then open **Calibration**.
-Ensure the full projected image is visible, select its corners in TL, TR, BR,
-BL order and save. Test corners and center with the real laser and tune the
-detector as necessary.
+Ensure the full projected image is visible in the camera preview. Click the
+yellow target in the camera preview, waiting for each new target to appear.
+Click the screen's outer edge for edge targets and the center for the interior
+target. The order is TL, TR, BR, BL, top, right, bottom, left, center. Save all
+nine points. Existing four-corner calibrations remain supported.
+
+Use **Check Accuracy** to click nine fresh test targets, including the center,
+corners, and four quarter-screen locations. It reports the last offset and the
+mean and worst distance in 640x360 game pixels, comparing the saved mapping
+with a mapping fitted to its first four corners. Quarter-screen targets are not
+used to fit either mapping; the repeated corners and center are independent
+clicks, not independent target locations. This measures mapping and clicking
+error, not laser detection, gun aim, or trigger timing.
+
+**Black Screen Preview** hides the camera image and controls so the laser can
+be tested against a black display; press Escape or click to return. Test with
+the real laser as well: the shot detector uses fixed red thresholds, while
+the calibration preview uses the adjustable detector settings.

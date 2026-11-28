@@ -10,13 +10,21 @@ class Detection:
     strength: float
 
 
+SCREEN_POINTS = np.asarray([
+    [0, 0], [1, 0], [1, 1], [0, 1],
+    [.5, 0], [1, .5], [.5, 1], [0, .5], [.5, .5],
+], dtype=np.float32)
+
+
 def validate_corners(values):
     points = np.asarray(values, dtype=np.float32)
-    if points.shape != (4, 2) or not np.isfinite(points).all():
-        raise ValueError("Select four corners in TL, TR, BR, BL order")
+    if points.shape not in ((4, 2), (9, 2)) or not np.isfinite(points).all():
+        raise ValueError("Select four corners or nine calibration points")
     if np.any(points < 0) or np.any(points > 1):
-        raise ValueError("Corners must be inside the camera image")
-    contour = points.reshape(-1, 1, 2)
+        raise ValueError("Calibration points must be inside the camera image")
+    if len(np.unique(points, axis=0)) != len(points):
+        raise ValueError("Calibration points must be distinct")
+    contour = points[:4].reshape(-1, 1, 2)
     if not cv2.isContourConvex(contour) or abs(cv2.contourArea(contour)) < .03:
         raise ValueError("Corners must form a convex quadrilateral covering at least 3% of the image")
     return points
@@ -25,13 +33,29 @@ def validate_corners(values):
 class Mapper:
     def __init__(self, corners):
         self.corners = validate_corners(corners)
-        destination = np.array([[0, 0], [1, 0], [1, 1], [0, 1]], dtype=np.float32)
-        self.matrix = cv2.getPerspectiveTransform(self.corners, destination)
+        if len(self.corners) == 4:
+            self.matrix = cv2.getPerspectiveTransform(self.corners, SCREEN_POINTS[:4])
+        else:
+            self.matrix, _ = cv2.findHomography(self.corners, SCREEN_POINTS, 0)
+            if self.matrix is None or not np.isfinite(self.matrix).all():
+                raise ValueError("Could not fit calibration points")
+            projected = cv2.perspectiveTransform(self.corners.reshape(1, -1, 2), self.matrix)[0]
+            if not np.isfinite(projected).all() or np.max(np.linalg.norm(projected - SCREEN_POINTS, axis=1)) > .1:
+                raise ValueError("Calibration points do not match the displayed targets")
 
-    def project(self, point):
+    def project_unbounded(self, point):
         source = np.array([[point]], dtype=np.float32)
         x, y = cv2.perspectiveTransform(source, self.matrix)[0, 0]
-        if not np.isfinite([x, y]).all() or x < -.001 or x > 1.001 or y < -.001 or y > 1.001:
+        if not np.isfinite([x, y]).all():
+            return None
+        return float(x), float(y)
+
+    def project(self, point):
+        projected = self.project_unbounded(point)
+        if projected is None:
+            return None
+        x, y = projected
+        if x < -.001 or x > 1.001 or y < -.001 or y > 1.001:
             return None
         return float(np.clip(x, 0, 1)), float(np.clip(y, 0, 1))
 

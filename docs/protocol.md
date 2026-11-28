@@ -79,14 +79,15 @@ larger capacitor across the module supply if its wiring is long or the module
 manufacturer recommends it. Select the supply voltage from the module's label
 or datasheet—do not assume that every module accepts 5 V.
 
-The camera captures continuously. On a trigger the detector examines buffered
-frames from 80 ms before receipt through 250 ms after, with a background from
-at least 200 ms before receipt. It requires two consecutive nearby detections
-and uses the earlier position to reduce aim drift. Acquisition timestamps are
-software receipt timestamps, not exact sensor exposure timestamps.
+The camera captures continuously. On a trigger the game briefly displays black
+and signals the bridge to examine the latest camera frame. The shot detector
+selects one compact red pixel cluster and uses its brightness-weighted center.
+Frame timestamps are software receipt timestamps, not exact sensor exposure
+timestamps; a fresh post-black exposure is not guaranteed.
 
 Calibration stores camera coordinates normalized to `[0,1]`, in projector
-TL/TR/BR/BL order. OpenCV's homography maps these to normalized game coordinates.
+TL/TR/BR/BL/top/right/bottom/left/center order. OpenCV fits a homography to
+these nine points; existing four-corner configurations are still supported.
 No calibration, no detected laser or a point outside the projector means a miss.
 Thresholds and timing require validation with the actual projector/camera/gun.
 
@@ -96,7 +97,7 @@ All endpoints bind only to `127.0.0.1`. No internet is used during gameplay.
 
 * UDP 4242: bridge -> Godot shot/status JSON.
 * UDP 4243: simulated trigger commands, accepted only by the mock camera.
-* HTTP 4244: `GET /frame.jpg`, `GET /status`, `GET /calibration`, `POST /calibration`.
+* HTTP 4244: `GET /frame.jpg`, `GET /status`, `GET /calibration`, `POST /calibration`, `POST /calibration/measure`.
 
 ```json
 {"type":"shot","id":"session:42:1","found":true,"x":0.45,"y":0.62,"fired_at":1791759600.0,"latency_ms":67}
@@ -104,7 +105,10 @@ All endpoints bind only to `127.0.0.1`. No internet is used during gameplay.
 
 Misses have `found:false` and a reason. One event per trigger. Godot ignores
 duplicates and expired events. Local UDP is a prototype transport without ACKs.
-Calibration POST: `{"corners":[[0,0],[1,0],[1,1],[0,1]]}`.
+Calibration POST accepts four corners or nine points in the order above:
+`{"corners":[[0,0],[1,0],[1,1],[0,1]]}`. Measurement POST
+`{"point":[0.5,0.5]}` returns unbounded `screen_point` and
+`four_point_screen_point` coordinates for the saved and four-corner mappings.
 
 Arduino example: `firmware/esp32_gunslinger/esp32_gunslinger.ino`. Adapt pins to
 your existing button/laser-driver circuit and compile with the ESP32 Arduino

@@ -1,5 +1,7 @@
-"""Simple laser detection on pure black background (640x480)."""
+"""Simple laser detection on a black background."""
 from dataclasses import dataclass
+import logging
+import cv2
 import numpy as np
 
 @dataclass(frozen=True)
@@ -9,17 +11,26 @@ class LaserDetection:
     brightness: int  # Red channel value (0-255)
 
 
+def _frame_dimensions(frame):
+    if frame.ndim != 3 or frame.shape[2] != 3 or frame.shape[0] < 2 or frame.shape[1] < 2:
+        logging.warning("Invalid camera frame shape for laser detection: %s", frame.shape)
+        return None
+    return frame.shape[:2]
+
+
 def find_laser_dot(frame):
     """Find red laser dot on pure black background.
     
     Args:
-        frame: BGR image (640x480, uint8)
+        frame: BGR image (uint8)
     
     Returns:
         LaserDetection with normalized coordinates (0-1) or None if not found.
     """
-    if frame.shape != (480, 640, 3):
+    dimensions = _frame_dimensions(frame)
+    if dimensions is None:
         return None
+    frame_height, frame_width = dimensions
     
     # Extract color channels (BGR format)
     b, g, r = frame[:,:,0], frame[:,:,1], frame[:,:,2]
@@ -39,8 +50,8 @@ def find_laser_dot(frame):
     y, x = np.unravel_index(np.argmax(r_filtered), r_filtered.shape)
     
     # Normalize to 0-1 range
-    norm_x = float(x) / 639.0  # 640 pixels: 0-639
-    norm_y = float(y) / 479.0  # 480 pixels: 0-479
+    norm_x = float(x) / (frame_width - 1)
+    norm_y = float(y) / (frame_height - 1)
     
     return LaserDetection(norm_x, norm_y, brightness)
 
@@ -51,14 +62,16 @@ def find_laser_cluster(frame, min_cluster_size=2):
     Returns the centroid of the brightest red cluster.
     
     Args:
-        frame: BGR image (640x480, uint8)
+        frame: BGR image (uint8)
         min_cluster_size: Minimum pixels to consider a laser dot
     
     Returns:
         LaserDetection or None if not found.
     """
-    if frame.shape != (480, 640, 3):
+    dimensions = _frame_dimensions(frame)
+    if dimensions is None:
         return None
+    frame_height, frame_width = dimensions
     
     b, g, r = frame[:,:,0], frame[:,:,1], frame[:,:,2]
     
@@ -68,27 +81,23 @@ def find_laser_cluster(frame, min_cluster_size=2):
     if not np.any(red_mask):
         return None
     
-    # Find connected components (clusters of red)
-    # Simple approach: find bounding box of red pixels
-    red_pixels = np.where(red_mask)
-    
-    if len(red_pixels[0]) < min_cluster_size:
-        return None
-    
-    # Weighted centroid (brightness-weighted)
-    r_values = r[red_mask].astype(np.float32)
-    weight_sum = np.sum(r_values)
-    
-    y_coords = red_pixels[0].astype(np.float32)
-    x_coords = red_pixels[1].astype(np.float32)
-    
-    centroid_y = np.sum(y_coords * r_values) / weight_sum
-    centroid_x = np.sum(x_coords * r_values) / weight_sum
-    
-    brightness = int(np.max(r))
-    
-    # Normalize to 0-1
-    norm_x = centroid_x / 639.0
-    norm_y = centroid_y / 479.0
-    
-    return LaserDetection(norm_x, norm_y, brightness)
+    count, labels, stats, _ = cv2.connectedComponentsWithStats(red_mask.astype(np.uint8), 8)
+    best = None
+    best_score = None
+    for label in range(1, count):
+        x, y, width, height, area = stats[label]
+        if not min_cluster_size <= area <= 450 or max(width, height) / min(width, height) > 3.5:
+            continue
+        component = labels[y:y + height, x:x + width] == label
+        weights = np.where(component, r[y:y + height, x:x + width], 0).astype(np.float64)
+        total = weights.sum()
+        yy, xx = np.indices(weights.shape)
+        score = (total / area, area)
+        if best_score is None or score > best_score:
+            best_score = score
+            best = LaserDetection(
+                float(x + (xx * weights).sum() / total) / (frame_width - 1),
+                float(y + (yy * weights).sum() / total) / (frame_height - 1),
+                int(weights.max()),
+            )
+    return best

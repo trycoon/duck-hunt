@@ -211,6 +211,21 @@ class Bridge:
             self.mapper = mapper
         return {"corners": points}
 
+    def measure_calibration(self, point):
+        mapper = self.mapper
+        if mapper is None:
+            raise ValueError("Save a calibration before testing accuracy")
+        if not isinstance(point, list) or len(point) != 2:
+            raise ValueError("Expected a camera point")
+        x, y = (float(value) for value in point)
+        if not math.isfinite(x) or not math.isfinite(y) or not (0 <= x <= 1 and 0 <= y <= 1):
+            raise ValueError("Camera point must be inside the image")
+        projected = mapper.project_unbounded((x, y))
+        four_point = Mapper(mapper.corners[:4]).project_unbounded((x, y))
+        if projected is None or four_point is None:
+            raise ValueError("Could not project camera point")
+        return {"screen_point": projected, "four_point_screen_point": four_point}
+
     def save_detector_settings(self, settings):
         with self.config_lock:
             updated = json.loads(json.dumps(self.config))
@@ -308,6 +323,15 @@ class Bridge:
                         self.reply(400, {"error": str(exc)})
                     except OSError as exc:
                         self.reply(500, {"error": f"Could not save calibration: {exc}"})
+                elif self.path == "/calibration/measure":
+                    try:
+                        size = int(self.headers.get("Content-Length", "0"))
+                        if not 0 < size < 512:
+                            raise ValueError("Invalid measurement payload size")
+                        body = json.loads(self.rfile.read(size))
+                        self.reply(200, bridge.measure_calibration(body["point"]))
+                    except (ValueError, KeyError, TypeError) as exc:
+                        self.reply(400, {"error": str(exc)})
                 elif self.path == "/detector/settings":
                     try:
                         size = int(self.headers.get("Content-Length", "0"))

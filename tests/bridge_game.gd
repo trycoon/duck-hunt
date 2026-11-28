@@ -31,15 +31,67 @@ func _run() -> void:
 	var initial_preview: ImageTexture = game.camera_texture
 	await create_timer(0.2).timeout
 	verify(game.camera_texture == initial_preview, "camera preview texture updates in place")
-	for point in [Vector2(0.08, 0.12), Vector2(0.91, 0.08), Vector2(0.94, 0.88), Vector2(0.06, 0.93)]:
-		var click := InputEventMouseButton.new()
-		click.button_index = MOUSE_BUTTON_LEFT
-		click.pressed = true
-		click.position = game.PREVIEW.position + point * game.PREVIEW.size
-		game._unhandled_input(click)
-	verify(game.calibration_points.size() == 4, "four preview clicks record projector corners")
+	var preview_button: Button
+	for item in game.buttons:
+		if item.node.text == "BLACK SCREEN PREVIEW":
+			preview_button = item.node
+			break
+	verify(preview_button != null, "black screen preview is available")
+	if preview_button == null:
+		game.free()
+		quit(1)
+		return
+	preview_button.pressed.emit()
+	verify(game.show_detection_preview and not game.ui.visible, "black screen preview hides calibration controls")
+	await wait_for(func() -> bool: return not game.preview_busy)
+	game.camera_texture = null
+	verify(await wait_for(func() -> bool: return game.camera_texture != null), "detection preview continues processing camera frames while hidden")
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.pressed = true
+	click.position = game.PREVIEW.get_center()
+	game._unhandled_input(click)
+	verify(not game.show_detection_preview and game.ui.visible and game.calibration_points.is_empty(), "click exits preview without selecting a corner")
+	preview_button.pressed.emit()
+	var escape := InputEventKey.new()
+	escape.keycode = KEY_ESCAPE
+	escape.pressed = true
+	game._unhandled_input(escape)
+	verify(game.state == "calibration" and not game.show_detection_preview and game.ui.visible, "escape returns to calibration")
+	var calibration_camera_points := [
+		Vector2(0.08, 0.12), Vector2(0.91, 0.08), Vector2(0.94, 0.88), Vector2(0.06, 0.93),
+		Vector2(0.4968447, 0.09991109), Vector2(0.924563, 0.46834671), Vector2(0.50207376, 0.9048822),
+		Vector2(0.07029401, 0.5130926), Vector2(0.49938273, 0.4906173),
+	]
+	for point in calibration_camera_points:
+		var corner_click := InputEventMouseButton.new()
+		corner_click.button_index = MOUSE_BUTTON_LEFT
+		corner_click.pressed = true
+		corner_click.position = game.PREVIEW.position + point * game.PREVIEW.size
+		game._unhandled_input(corner_click)
+	verify(game.calibration_points.size() == 9, "nine preview clicks record calibration points")
 	game._save_calibration()
 	verify(await wait_for(func() -> bool: return game.calibration_saved), "HTTP calibration save is acknowledged")
+	game._show_accuracy_test()
+	verify(game.state == "calibration_test", "accuracy test opens with a saved calibration")
+	var test_camera_points := calibration_camera_points.slice(0, 4)
+	test_camera_points.append(calibration_camera_points[8])
+	test_camera_points.append_array([
+		Vector2(0.28713414, 0.3030488), Vector2(0.7081076, 0.28189245),
+		Vector2(0.7169375, 0.682875), Vector2(0.28347272, 0.7065273),
+	])
+	for index in range(test_camera_points.size()):
+		var test_click := InputEventMouseButton.new()
+		test_click.button_index = MOUSE_BUTTON_LEFT
+		test_click.pressed = true
+		test_click.position = game.PREVIEW.position + test_camera_points[index] * game.PREVIEW.size
+		game._unhandled_input(test_click)
+		verify(await wait_for(func() -> bool: return game.measurement_errors.size() == index + 1), "accuracy measurement received")
+	verify(game.measurement_errors.size() == 9 and game.measurement_errors.max() < 0.1, "independent accuracy points map to their targets")
+	verify(game.four_point_errors.size() == 9 and game.four_point_errors.max() < 0.1, "accuracy test compares the four-corner mapping")
+	game.saved_points.clear()
+	game._show_calibration()
+	verify(await wait_for(func() -> bool: return game.saved_points.size() == 9), "saved nine-point calibration reloads")
 
 	game.input_mode = "Lightgun"
 	game._show_menu()
