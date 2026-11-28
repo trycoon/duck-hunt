@@ -74,8 +74,7 @@ bash scripts/install-linux.sh opencv
 
 The installer places the game under `~/.local/share/duck-hunt`, configuration
 under `~/.config/duck-hunt`, and logs under `~/.local/state/duck-hunt`. Launch
-with `~/.local/bin/duck-hunt`. It also creates a desktop launcher and autostart
-entry. Automatic graphical login must still be configured in the desktop.
+with the desktop shortcut or `~/.local/bin/duck-hunt`.
 
 See [camera setup](docs/camera.md), [BLE protocol](docs/protocol.md) and
 [validation status](docs/validation.md) for hardware and testing details.

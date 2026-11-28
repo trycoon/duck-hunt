@@ -33,7 +33,7 @@ normal user data.
 
 Not yet validated on physical hardware:
 
-* Ubuntu installation/autostart
+* Ubuntu installation and desktop shortcut
 * USB/CSI camera exposure and focus
 * Real projector/camera/laser alignment
 * ESP32 BLE behavior and timing

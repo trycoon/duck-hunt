@@ -12,7 +12,7 @@ if [[ "$camera_backend" == picamera2 ]]; then /usr/bin/python3 -c 'import picame
 if [[ ! -x "$project_dir/.tools/godot" ]] || ! "$project_dir/.tools/godot" --headless --version >/dev/null 2>&1; then
   /usr/bin/python3 "$project_dir/scripts/download_godot.py"
 fi
-mkdir -p "$install_dir" "$config_dir" "$HOME/.local/bin" "$HOME/.config/autostart" "$HOME/.local/share/applications"
+mkdir -p "$install_dir" "$config_dir" "$HOME/.local/bin"
 for item in project.godot scenes scripts bridge assets; do cp -R "$project_dir/$item" "$install_dir/"; done
 mkdir -p "$install_dir/.tools"
 cp -L "$project_dir/.tools/godot" "$install_dir/.tools/godot"
@@ -27,6 +27,7 @@ if (( $# > 0 )); then configure_args+=(--backend "$camera_backend"); fi
 INSTALL_DIR="$install_dir" /usr/bin/python3 - <<'SETUP'
 import os
 import subprocess
+import sys
 from pathlib import Path
 installation = Path(os.environ['INSTALL_DIR'])
 launcher = installation / 'launch.sh'
@@ -43,14 +44,19 @@ trap cleanup EXIT INT TERM
 launcher.chmod(0o755)
 quoted = str(launcher).replace('\\', '\\\\').replace('"', '\\"').replace('$', '\\$').replace('`', '\\`')
 icon = installation / 'assets' / 'duck-hunt-icon.svg'
-entry = '[Desktop Entry]\nType=Application\nName=Duck Hunt\nComment=Original mouse and lightgun duck shooting game\nExec="' + quoted + '"\nIcon=' + str(icon) + '\nTerminal=false\nCategories=Game;\nStartupWMClass=Godot Engine\nX-GNOME-Autostart-enabled=true\n'
+entry = '[Desktop Entry]\nType=Application\nName=Duck Hunt\nComment=Original mouse and lightgun duck shooting game\nExec="' + quoted + '"\nIcon=' + str(icon) + '\nTerminal=false\nCategories=Game;\nStartupWMClass=Godot Engine\n'
+legacy_entry = entry + 'X-GNOME-Autostart-enabled=true\n'
 for directory in (Path.home()/'.config/autostart', Path.home()/'.local/share/applications'):
-    (directory/'duck-hunt.desktop').write_text(entry)
-desktop = Path.home()/'.local/share/applications/duck-hunt.desktop'
+    legacy = directory/'duck-hunt.desktop'
+    if legacy.exists():
+        if legacy.read_text() == legacy_entry:
+            legacy.unlink()
+        elif directory.name == 'autostart':
+            print(f'Custom autostart entry left unchanged: {legacy}', file=sys.stderr)
 desktop_dir = Path.home()/'Desktop'
 desktop_dir.mkdir(exist_ok=True)
 desktop_shortcut = desktop_dir/'Duck Hunt.desktop'
-desktop_shortcut.write_text(desktop.read_text())
+desktop_shortcut.write_text(entry)
 desktop_shortcut.chmod(0o755)
 subprocess.run(["gio", "set", str(desktop_shortcut), "metadata::trusted", "true"],
                check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -59,4 +65,4 @@ if command.is_symlink(): command.unlink()
 command.symlink_to(launcher)
 SETUP
 echo "Installed in $install_dir. Launch with $HOME/.local/bin/duck-hunt."
-echo 'Autostart runs at graphical login; enable Ubuntu automatic login for boot-to-game.'
+echo 'A desktop shortcut was created; no autostart entry was added.'

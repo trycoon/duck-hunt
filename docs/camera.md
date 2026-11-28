@@ -26,7 +26,7 @@ bash scripts/install-linux.sh opencv    # USB webcam
 bash scripts/install-linux.sh picamera2 # Pi CSI camera
 ```
 
-See the [Linux installation instructions](../README.md#install-on-linux-and-autostart)
+See the [Linux installation instructions](../README.md#linux-installation)
 for required packages. Raspberry Pi OS based on Debian 13 (Trixie) uses the
 listed package names; availability may differ on other releases. The installer
 copies the game and bridge to `~/.local/share/duck-hunt`. Passing a backend
