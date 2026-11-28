@@ -4,7 +4,7 @@ import argparse, hashlib, io, json, platform, urllib.request, zipfile
 from pathlib import Path
 
 def fetch(url):
-    request = urllib.request.Request(url, headers={"User-Agent": "Wetland-Hunt"})
+    request = urllib.request.Request(url, headers={"User-Agent": "Duck-Hunt"})
     with urllib.request.urlopen(request, timeout=120) as response:
         return response.read()
 

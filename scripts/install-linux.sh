@@ -43,13 +43,13 @@ trap cleanup EXIT INT TERM
 launcher.chmod(0o755)
 quoted = str(launcher).replace('\\', '\\\\').replace('"', '\\"').replace('$', '\\$').replace('`', '\\`')
 icon = installation / 'assets' / 'duck-hunt-icon.svg'
-entry = '[Desktop Entry]\nType=Application\nName=Wetland Hunt\nComment=Original mouse and lightgun duck shooting game\nExec="' + quoted + '"\nIcon=' + str(icon) + '\nTerminal=false\nCategories=Game;\nStartupWMClass=Godot Engine\nX-GNOME-Autostart-enabled=true\n'
+entry = '[Desktop Entry]\nType=Application\nName=Duck Hunt\nComment=Original mouse and lightgun duck shooting game\nExec="' + quoted + '"\nIcon=' + str(icon) + '\nTerminal=false\nCategories=Game;\nStartupWMClass=Godot Engine\nX-GNOME-Autostart-enabled=true\n'
 for directory in (Path.home()/'.config/autostart', Path.home()/'.local/share/applications'):
     (directory/'duck-hunt.desktop').write_text(entry)
 desktop = Path.home()/'.local/share/applications/duck-hunt.desktop'
 desktop_dir = Path.home()/'Desktop'
 desktop_dir.mkdir(exist_ok=True)
-desktop_shortcut = desktop_dir/'Wetland Hunt.desktop'
+desktop_shortcut = desktop_dir/'Duck Hunt.desktop'
 desktop_shortcut.write_text(desktop.read_text())
 desktop_shortcut.chmod(0o755)
 subprocess.run(["gio", "set", str(desktop_shortcut), "metadata::trusted", "true"],

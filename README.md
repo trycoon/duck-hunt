@@ -1,4 +1,4 @@
-# Wetland Hunt
+# Duck Hunt
 
 An original, Duck Hunt-inspired arcade game for Godot 4. Fly into five
 two-duck pairs per round, shoot with a mouse or calibrated laser lightgun, and
@@ -102,4 +102,4 @@ warnings in the protocol document.
 ```
 
 High scores and the selected input mode use Godot's `user://` storage, normally
-`~/.local/share/godot/app_userdata/Wetland Hunt/` on Linux.
+`~/.local/share/godot/app_userdata/Duck Hunt/` on Linux.

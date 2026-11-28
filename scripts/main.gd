@@ -85,7 +85,7 @@ func _ready() -> void:
 	bridge_disconnect_dialog.dialog_text = "Connection to the camera bridge was lost. Check that the bridge is running."
 	add_child(bridge_disconnect_dialog)
 	quit_dialog = ConfirmationDialog.new()
-	quit_dialog.title = "Quit Wetland Hunt?"
+	quit_dialog.title = "Quit Duck Hunt?"
 	quit_dialog.dialog_text = "Are you sure you want to quit?"
 	quit_dialog.ok_button_text = "QUIT"
 	quit_dialog.cancel_button_text = "CANCEL"
@@ -113,7 +113,6 @@ func _load_audio() -> void:
 		"shot": "shot.wav",
 		"reload": "reload.wav",
 		"duck": "duck.wav",
-		"hit": "death1.wav",
 	}
 	for sound in sound_files:
 		var player := AudioStreamPlayer.new()
@@ -282,6 +281,7 @@ func _spawn_pair() -> void:
 	rules.begin_pair()
 	pair_result_left = 0.0
 	combat_started_at = Time.get_unix_time_from_system()
+	_sound("duck")
 	for index in range(RoundRules.DUCKS_PER_PAIR):
 		var variant := rng.randi_range(0, 2)
 		var direction := -1.0 if index == 0 else 1.0
@@ -587,7 +587,6 @@ func _shoot(point: Vector2, found: bool = true) -> void:
 			duck.velocity = Vector2(float(duck.direction) * 18.0, -30.0)
 			mascot_happy = true
 			mascot_left = 0.8
-			_sound("hit")
 			_notice("HIT  +%d" % rules.duck_value(int(duck.variant)))
 			return
 	rules.fire(false)
@@ -795,7 +794,7 @@ func _draw_overlay() -> void:
 	draw_rect(Rect2(93, 39, 454, 292), Color(0.05, 0.15, 0.13, 0.94))
 	match state:
 		"menu":
-			_center("WETLAND HUNT", 90, 34, Color("ffe58b"))
+			_center("DUCK HUNT", 90, 34, Color("ffe58b"))
 			_center("AN ORIGINAL DUCK SHOOTING GAME", 113, 12)
 			_center(bridge_status, 282, 10, Color("b9d8be"))
 		"intro":

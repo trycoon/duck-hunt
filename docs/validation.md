@@ -1,4 +1,4 @@
-# Wetland Hunt validation
+# Duck Hunt validation
 
 The automated suite verifies:
 
